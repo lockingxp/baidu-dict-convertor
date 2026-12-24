@@ -1,0 +1,44 @@
+164a165,186
+> /* ==== fcitx-fix: defer forwarded digit keys ====
+>  * 引擎（搜狗/百度 addon）从工作线程异步 commit 候选词时，ProcessKey 的
+>  * reply 可能先于 commit 信号到达，ret<=0 的数字键被立即 gdk_event_put
+>  * 透传进应用，导致"数字先上屏、词丢失或下轮才出现"。此处把无修饰键的
+>  * 数字键透传延迟 50ms，给异步 commit 留出到达窗口。
+>  * 参考：xterm.js PR #6037（defer 50ms）、Orca PR #7634（suppress 250ms）。 */
+> static gboolean _fcitx_im_context_deferred_event_put(gpointer data);
+> 
+> static gboolean _fcitx_im_context_is_plain_digit(GdkEventKey *event) {
+>     /* XK_0 .. XK_9 == 0x30 .. 0x39 */
+>     if (event->keyval < 0x30 || event->keyval > 0x39)
+>         return FALSE;
+>     if (event->state &
+>         (GDK_SHIFT_MASK | GDK_CONTROL_MASK | GDK_MOD1_MASK | GDK_SUPER_MASK |
+>          GDK_HYPER_MASK | GDK_META_MASK))
+>         return FALSE;
+>     return TRUE;
+> }
+> 
+> /* ==== end fcitx-fix ==== */
+> 
+> 
+698a721,725
+>         if (_fcitx_im_context_is_plain_digit(event)) {
+>             /* fcitx-fix: 数字键延迟透传，等异步 commit 先落地 */
+>             g_timeout_add(50, _fcitx_im_context_deferred_event_put, event);
+>             return; /* event ownership moved to the timeout callback */
+>         }
+703a731,737
+> static gboolean _fcitx_im_context_deferred_event_put(gpointer data) {
+>     GdkEventKey *event = data;
+>     gdk_event_put((GdkEvent *)event);
+>     gdk_event_free((GdkEvent *)event);
+>     return FALSE; /* one-shot */
+> }
+> 
+1335a1370,1375
+>     /* fcitx-fix: 与 process_key_cb 相同的数字键延迟透传 */
+>     if (tp == FCITX_PRESS_KEY && keyval >= 0x30 && keyval <= 0x39 &&
+>         (state & (GDK_CONTROL_MASK | GDK_MOD1_MASK | GDK_SUPER_MASK)) == 0) {
+>         g_timeout_add(50, _fcitx_im_context_deferred_event_put, event);
+>         return;
+>     }
