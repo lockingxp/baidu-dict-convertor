@@ -1,0 +1,151 @@
+(DEBUG-1648818 eim.cpp:502) FcitxBaiduPinyinUpdateCand append candidate 施一公 idx 5
+
+(DEBUG-1648818 eim.cpp:502) FcitxBaiduPinyinUpdateCand append candidate 死一个 idx 6
+
+(DEBUG-1648818 eim.cpp:502) FcitxBaiduPinyinUpdateCand append candidate 十一 idx 7
+
+(DEBUG-1648818 eim.cpp:502) FcitxBaiduPinyinUpdateCand append candidate 是一 idx 8
+
+(DEBUG-1648818 eim.cpp:502) FcitxBaiduPinyinUpdateCand append candidate 适宜 idx 9
+
+(DEBUG-1648818 kimpanel.c:491) KimpanelMoveInputWindow
+(DEBUG-1648818 kimpanel.c:571) KimpanelShowInputWindow
+(DEBUG-1648818 kimpanel.c:491) KimpanelMoveInputWindow
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 1.
+(DEBUG-1648818 kimpanel.c:589) Type: 3 Text: 十一哥
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 2.
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text: ☁
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 3.
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text: 十一高
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 4.
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text: 是一个
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 5.
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text: 十一个
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:630) Labels 5, Texts 5, CMB:十一个 
+(DEBUG-1648818 kimpanel.c:671) updateMesssages Up:shi'yi'g
+(DEBUG-1648818 platformenviroment.cpp:180) PlatformEnviroment::cancel_run_delay
+(DEBUG-1648818 wrapper.cpp:723) on_duty_info
+(DEBUG-1648818 wrapper.cpp:750) on_duty_info CANDFLAG_CLOUD : 市一高
+(DEBUG-1648818 wrapper.cpp:750) on_duty_info CANDFLAG_CLOUD : 适应
+(DEBUG-1648818 wrapper.cpp:750) on_duty_info CANDFLAG_CLOUD : 试一个
+(DEBUG-1648818 wrapper.cpp:750) on_duty_info CANDFLAG_CLOUD : 十一宫
+(DEBUG-1648818 simple-module.cpp:106) ~~~~~~~~~~~~~~~~~~SimpleModuleProcessEvent~~~c 126~~~~~~~
+(DEBUG-1648818 simple-module.cpp:127) FcitxUIUpdateInputWindow 十一宫☁
+(DEBUG-1648818 kimpanel.c:571) KimpanelShowInputWindow
+(DEBUG-1648818 kimpanel.c:491) KimpanelMoveInputWindow
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 1.
+(DEBUG-1648818 kimpanel.c:589) Type: 3 Text: 十一哥
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 2.
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text: 十一宫☁
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 3.
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text: 十一高
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 4.
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text: 是一个
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 5.
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text: 十一个
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:630) Labels 5, Texts 5, CMB:十一个 
+(DEBUG-1648818 kimpanel.c:671) updateMesssages Up:shi'yi'g
+(DEBUG-1648818 ipc.c:944) KeyRelease=0  state=0  KEYCODE=26  KEYSYM=101 
+(DEBUG-1648818 eim.cpp:172) FcitxBaiduPinyinDoInput input 101
+(DEBUG-1648818 eim.cpp:337) is_shift_longdown : 0， 0
+(DEBUG-1648818 eim.cpp:344) Call iptcore click_key 101
+(DEBUG-1648818 platformenviroment.cpp:180) PlatformEnviroment::cancel_run_delay
+(DEBUG-1648818 platformenviroment.cpp:35) DeleteTimerByTag, can't find timer_id by tag: 68
+(DEBUG-1648818 platformenviroment.cpp:180) PlatformEnviroment::cancel_run_delay
+(DEBUG-1648818 platformenviroment.cpp:35) DeleteTimerByTag, can't find timer_id by tag: 66
+(DEBUG-1648818 platformenviroment.cpp:137) PlatformEnviroment::run_delay milli_sec:3000 tag: 68
+(DEBUG-1648818 platformenviroment.cpp:164) PlatformEnviroment::run_delay milli_sec: 3000, sec: 3, value: 0
+(DEBUG-1648818 wrapper.cpp:723) on_duty_info
+(DEBUG-1648818 eim.cpp:533) FcitxBaiduPinyinGetCandWords
+
+(DEBUG-1648818 eim.cpp:381) FcitxBaiduPinyinUpdateCand
+
+(DEBUG-1648818 eim.cpp:399) FcitxBaiduPinyinUpdateCand set showinfo shi'yi'ge cursor -1
+
+(DEBUG-1648818 eim.cpp:410) FcitxBaiduPinyinUpdateCand set raw input shiyige
+
+(DEBUG-1648818 eim.cpp:481) FcitxBaiduPinyinUpdateCand ---- local update baidupinyin->candNum 325
+(DEBUG-1648818 eim.cpp:502) FcitxBaiduPinyinUpdateCand append candidate 十一哥 idx 0
+
+(DEBUG-1648818 eim.cpp:924) GetCCandString CANDTYPE_CLOUD_ARROW
+(DEBUG-1648818 eim.cpp:502) FcitxBaiduPinyinUpdateCand append candidate ☁ idx 1
+
+(DEBUG-1648818 eim.cpp:502) FcitxBaiduPinyinUpdateCand append candidate 试一个 idx 2
+
+(DEBUG-1648818 eim.cpp:502) FcitxBaiduPinyinUpdateCand append candidate 是一个 idx 3
+
+(DEBUG-1648818 eim.cpp:502) FcitxBaiduPinyinUpdateCand append candidate 十一个 idx 4
+
+(DEBUG-1648818 eim.cpp:502) FcitxBaiduPinyinUpdateCand append candidate 死一个 idx 5
+
+(DEBUG-1648818 eim.cpp:502) FcitxBaiduPinyinUpdateCand append candidate 十一 idx 6
+
+(DEBUG-1648818 eim.cpp:502) FcitxBaiduPinyinUpdateCand append candidate 是一 idx 7
+
+(DEBUG-1648818 eim.cpp:502) FcitxBaiduPinyinUpdateCand append candidate 适宜 idx 8
+
+(DEBUG-1648818 eim.cpp:502) FcitxBaiduPinyinUpdateCand append candidate 事宜 idx 9
+
+(DEBUG-1648818 kimpanel.c:491) KimpanelMoveInputWindow
+(DEBUG-1648818 kimpanel.c:571) KimpanelShowInputWindow
+(DEBUG-1648818 kimpanel.c:491) KimpanelMoveInputWindow
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 1.
+(DEBUG-1648818 kimpanel.c:589) Type: 3 Text: 十一哥
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 2.
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text: ☁
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 3.
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text: 试一个
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 4.
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text: 是一个
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 5.
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text: 十一个
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:630) Labels 5, Texts 5, CMB:十一个 
+(DEBUG-1648818 kimpanel.c:671) updateMesssages Up:shi'yi'ge
+(DEBUG-1648818 ipc.c:944) KeyRelease=1  state=0  KEYCODE=42  KEYSYM=103 
+(DEBUG-1648818 kimpanel.c:491) KimpanelMoveInputWindow
+(DEBUG-1648818 kimpanel.c:491) KimpanelMoveInputWindow
+(DEBUG-1648818 platformenviroment.cpp:180) PlatformEnviroment::cancel_run_delay
+(DEBUG-1648818 wrapper.cpp:723) on_duty_info
+(DEBUG-1648818 wrapper.cpp:750) on_duty_info CANDFLAG_CLOUD : 十亿个
+(DEBUG-1648818 wrapper.cpp:750) on_duty_info CANDFLAG_CLOUD : 十一格
+(DEBUG-1648818 wrapper.cpp:750) on_duty_info CANDFLAG_CLOUD : 使一个
+(DEBUG-1648818 wrapper.cpp:750) on_duty_info CANDFLAG_CLOUD : 失忆哥
+(DEBUG-1648818 simple-module.cpp:106) ~~~~~~~~~~~~~~~~~~SimpleModuleProcessEvent~~~c 126~~~~~~~
+(DEBUG-1648818 simple-module.cpp:127) FcitxUIUpdateInputWindow 失忆哥☁
+(DEBUG-1648818 kimpanel.c:571) KimpanelShowInputWindow
+(DEBUG-1648818 kimpanel.c:491) KimpanelMoveInputWindow
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 1.
+(DEBUG-1648818 kimpanel.c:589) Type: 3 Text: 十一哥
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 2.
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text: 失忆哥☁
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 3.
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text: 试一个
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 4.
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text: 是一个
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:589) Type: 2 Text: 5.
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text: 十一个
+(DEBUG-1648818 kimpanel.c:589) Type: 6 Text:  
+(DEBUG-1648818 kimpanel.c:630) Labels 5, Texts 5, CMB:十一个 
+(DEBUG-1648818 kimpanel.c:671) updateMesssages Up:shi'yi'ge
+(DEBUG-1648818 ipc.c:944) KeyRelease=1  state=0  KEYCODE=26  KEYSYM=101 
+(DEBUG-1648818 kimpanel.c:491) KimpanelMoveInputWindow
+(DEBUG-1648818 kimpanel.c:491) KimpanelMoveInputWindow
