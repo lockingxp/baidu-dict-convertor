@@ -1,0 +1,207 @@
+# fcitx4 小键盘数字不参与选词补丁 / fcitx4 Keypad Digits Bypass Patch
+
+> 归档本次在真实桌面上对 fcitx4 核心库施加的最小二进制补丁：让中文输入态下
+> **小键盘数字直接上屏、仅主键盘数字参与候选选词**。
+> Archive of the minimal binary patch applied to the fcitx4 core library on the live desktop:
+> **numpad digits commit directly while only main-row digits select candidates** in Chinese mode.
+>
+> 相关复盘见 [`../fcitx-cloud-candidate-race/POSTMORTEM.md`](../fcitx-cloud-candidate-race/POSTMORTEM.md)。
+> See also [`../fcitx-cloud-candidate-race/POSTMORTEM.md`](../fcitx-cloud-candidate-race/POSTMORTEM.md).
+
+---
+
+## 1. 原因 / Motivation
+
+**中文**：用户从 Win10 百度输入法迁移到 Linux 系统级 fcitx4 + Google 拼音后，遇到一个体验差异：
+在 Win10 百度里输入 `win10` 只需打 `win` 再按小键盘 `10` 回车即整串上屏；而在 Google 拼音下，
+`win` 不是合法拼音音节（`w` 后只能接 `a/e/o/u`），引擎把 `w` 当作简拼给出候选，
+随后按的数字 `1` 被 fcitx 当作「选第 1 个候选汉字」，上屏「我」，剩下 `in0`，得到 `我in0`。
+更本质的痛点是**验证码类无意义字母数字混合**：此前提出的 `fcitx-autoeng` 触发词表只能覆盖
+预先枚举的英文前缀，无法应对每次都不同的验证码；而按左 `Shift` 临时切英文虽通用，却每次多一次按键
+且需要改变输入习惯。因此用户要求从根上区分两个键盘区：**主键盘数字选词，小键盘数字直接出数字**。
+
+**English**: After migrating from Win10 Baidu IME to system-level fcitx4 + Google Pinyin on Linux,
+a behavioral gap surfaced: in Win10 Baidu, typing `win10` meant typing `win`, pressing numpad `10`,
+then Enter, and the whole string committed. Under Google Pinyin, `win` is not a valid pinyin syllable
+(`w` can only be followed by `a/e/o/u`), so the engine treats `w` as an abbreviation and shows
+candidates; the subsequent digit `1` is interpreted by fcitx as "choose candidate #1", committing
+「我」 and leaving `in0` → `我in0`. The deeper pain point is **meaningless alphanumeric captchas**:
+the earlier `fcitx-autoeng` trigger-word list only covers pre-enumerated English prefixes and cannot
+handle ever-changing captchas; tapping left `Shift` for temporary English mode is general but adds a
+keystroke and changes muscle memory. Hence the request to distinguish the two key zones at the root:
+**main-row digits select candidates, numpad digits emit digits directly**.
+
+---
+
+## 2. 过程 / Process
+
+### 2.1 源码与二进制定位 / Source & Binary Localization
+
+**中文**：先确定 fcitx4 的选词判定链，全部来自上游源码核对与本机反汇编，未做盲改：
+
+```
+ime.c:894  FcitxInstanceProcessKey
+  → FcitxCandidateWordCheckChooseKey
+  → FcitxHotkeyCheckChooseKeyAndModifier   (ime.c:1865, libfcitx-core.so.0.3)
+      if (state != (unsigned)candState) return -1;
+      char *p = strchr(strChoose, FcitxHotkeyPadToMain(sym));   // ime.c:1871
+      return p ? p - strChoose : -1;
+  → FcitxHotkeyPadToMain                   (hotkey.c:876, libfcitx-config.so.4.1)
+      PAD_TO_MAIN(FcitxKey_KP_0, FcitxKey_0);   ...   PAD_TO_MAIN(FcitxKey_KP_9, FcitxKey_9);
+```
+
+`FcitxHotkeyPadToMain` 是一个 62 项跳转表（vaddr `0x126e0`，索引 = `sym - 0xff80`），
+把 `KP_0..KP_9`（`0xffb0..0xffb9`，索引 `0x30..0x39`）硬编码折算为主键盘 `0..9`，
+**无任何配置开关**，谷歌、搜狗等所有 fcitx4 引擎一致。
+
+同时确认了 XIM 前端的按键流（`src/frontend/xim/ximhandler.c`）：
+
+- `:216` `XLookupString(kev, ..., &originsym, NULL)` 得到 `originsym = KP_1 (0xffb1)`、字符串 `"1"`；
+- `:219` `state = kev->state - NumLock - CapsLock - ScrollLock; state &= UsedMask;`，即**剥掉 NumLock 位**；
+- `:221` `FcitxHotkeyGetKey(originsym, state, &sym, &state)` 后 `sym = KP_1, state = 0`，于是命中选词；
+- `:252` 当引擎返回 `IRV_TO_PROCESS` 且选词未命中时，
+  `XimForwardKeyInternal(xim, GetXimIC(ic), &call_data->event)` 转发的是**含 NumLock 的原始 XKeyEvent**。
+
+**关键结论**：只要让 `KP_0..KP_9` 不再被 `PadToMain` 折算，就不会命中选词串；
+之后 Google 拼音 `FcitxGooglePinyinDoInput` 对 `KP_` 返回 `IRV_TO_PROCESS`，
+XIM 转发原始事件，应用用 `XLookupString` 在 NumLock 开启时即可把 `KP_1` 解析为字符 `1`——
+链路端到端闭环，不需要改动转发逻辑。
+
+**English**: The candidate-selection chain was pinned down from upstream source plus local disassembly,
+with no blind patching:
+
+```
+ime.c:894  FcitxInstanceProcessKey
+  → FcitxCandidateWordCheckChooseKey
+  → FcitxHotkeyCheckChooseKeyAndModifier   (ime.c:1865, libfcitx-core.so.0.3)
+      if (state != (unsigned)candState) return -1;
+      char *p = strchr(strChoose, FcitxHotkeyPadToMain(sym));   // ime.c:1871
+      return p ? p - strChoose : -1;
+  → FcitxHotkeyPadToMain                   (hotkey.c:876, libfcitx-config.so.4.1)
+      PAD_TO_MAIN(FcitxKey_KP_0, FcitxKey_0);   ...   PAD_TO_MAIN(FcitxKey_KP_9, FcitxKey_9);
+```
+
+`FcitxHotkeyPadToMain` is a 62-entry jump table (vaddr `0x126e0`, index = `sym - 0xff80`) that
+hard-codes `KP_0..KP_9` (`0xffb0..0xffb9`, indices `0x30..0x39`) down to main-row `0..9`,
+**with no configuration switch**, identically for every fcitx4 engine (Google, Sogou, etc.).
+
+The XIM frontend key flow (`src/frontend/xim/ximhandler.c`) was verified too:
+
+- `:216` `XLookupString(kev, ..., &originsym, NULL)` yields `originsym = KP_1 (0xffb1)`, string `"1"`;
+- `:219` `state = kev->state - NumLock - CapsLock - ScrollLock; state &= UsedMask;` — **NumLock is stripped**;
+- `:221` `FcitxHotkeyGetKey(originsym, state, &sym, &state)` gives `sym = KP_1, state = 0`, so it hits selection;
+- `:252` when the engine returns `IRV_TO_PROCESS` and no candidate is selected,
+  `XimForwardKeyInternal(xim, GetXimIC(ic), &call_data->event)` forwards the **original XKeyEvent with NumLock intact**.
+
+**Key conclusion**: once `KP_0..KP_9` stop being folded by `PadToMain`, they no longer match the
+selection string; Google Pinyin's `FcitxGooglePinyinDoInput` then returns `IRV_TO_PROCESS` for `KP_`,
+XIM forwards the original event, and the application resolves `KP_1` to the character `1` via
+`XLookupString` with NumLock on — a closed end-to-end loop requiring no forwarding changes.
+
+### 2.2 排除方案 / Options Considered and Rejected
+
+| 方案 / Option | 结论 / Verdict |
+|---|---|
+| fcitx 配置项 | 无开关，`PadToMain` 硬编码 / No switch; hard-coded in `PadToMain` |
+| `Shift` 临时切英文 | 通用但每次多一次按键，无法「零改动」满足需求 / General but one extra keystroke each time |
+| `fcitx-autoeng` 触发词表 | 需预先枚举，无法覆盖随机验证码 / Requires pre-enumeration, cannot cover random captchas |
+| 迁到 fcitx5 + Rime `kp_num_processor.lua` | 与用户「fcitx5 不好用」结论冲突，属重大回退 / Conflicts with prior "fcitx5 unusable" verdict |
+| 改 `libfcitx-core` 选词函数 | 入口无足够 NOP 空间插桩，需改代码段 / No NOP headroom at entry, requires code-section rewrite |
+| **改 `libfcitx-config` 跳转表 10 个表项** | **纯数据改动、20 字节、可精确审计、最接近零风险 / Pure data edit, 20 bytes, auditable, lowest risk** |
+
+### 2.3 补丁实施 / Patch Application
+
+**中文**：目标为 `/usr/lib/x86_64-linux-gnu/libfcitx-config.so.4.1`（`libfcitx-config.so.4` 软链所指的真实文件）。
+仅把跳转表索引 `0x30..0x39` 的 10 个 `int32` 表项改为 default 分支的相对偏移 `-15376`
+（目标 `0xead0`: `mov %edi,%eax; retq`，即返回原 sym）。原表项值依次为 `-15216 - 16*(idx-0x30)`，
+高 2 字节本就是 `0xffff` 与 default 相同，因此实际只改动 **20 字节**。
+非数字小键盘键（Enter、方向、加减乘除、Equal 等）的折算完全保留；
+`libfcitx-core`、`fcitx-unicode`、`fcitx-autoeng`、`fcitx-punc`、`fcitx-quickphrase` 的代码均未改动。
+
+用 `dpkg-divert` 保护，避免 apt 升级覆盖：
+
+```bash
+sudo dpkg-divert --add --rename \
+  --divert /usr/lib/x86_64-linux-gnu/libfcitx-config.so.4.1.distrib \
+  /usr/lib/x86_64-linux-gnu/libfcitx-config.so.4.1
+```
+
+**English**: Target is `/usr/lib/x86_64-linux-gnu/libfcitx-config.so.4.1` (the real file behind the
+`libfcitx-config.so.4` symlink). Only the 10 `int32` jump-table entries at indices `0x30..0x39`
+are rewritten to the default branch's relative offset `-15376` (target `0xead0`:
+`mov %edi,%eax; retq`, i.e. return the original sym). Original values are `-15216 - 16*(idx-0x30)`;
+their upper 2 bytes are already `0xffff` like the default, so **only 20 bytes actually change**.
+Folding of all non-digit keypad keys (Enter, arrows, `+ - * / =`, etc.) is preserved, and the code
+of `libfcitx-core`, `fcitx-unicode`, `fcitx-autoeng`, `fcitx-punc`, `fcitx-quickphrase` is untouched.
+
+Protected with `dpkg-divert` so apt upgrades cannot overwrite it (command above).
+
+---
+
+## 3. 成果与验证 / Results & Verification
+
+**中文**：补丁已部署并在真实桌面 `:0` 生效，fcitx 重启后确认加载补丁库（inode `3417541`）。
+保持 NumLock 开启即可：**中文输入态下小键盘数字直接上屏数字，主键盘数字照常选词**。
+
+**English**: The patch is deployed and live on desktop `:0`; fcitx was restarted and confirmed to map
+the patched library (inode `3417541`). With NumLock on: **numpad digits commit directly as digits
+in Chinese mode, while main-row digits select candidates as before**.
+
+| 验证项 / Check | 结果 / Result |
+|---|---|
+| `FcitxHotkeyPadToMain(KP_0..KP_9)`（ctypes 直调） | 全部返回原 sym `0xffb0..0xffb9` / all return original sym |
+| 非数字折算对照（KP_Enter `0xff8d`→`0xff0d`、KP_Multiply `0xffaa`→`0x2a`、KP_Divide `0xffaf`→`0x2f`、KP_Equal `0xffbd`→`0x3d`） | 保留 / preserved |
+| `FcitxHotkeyCheckChooseKeyAndModifier`（ctypes 直调） | 主键盘 `1` → 候选序号 `0`；小键盘 `KP_1` → `-1`（不选词） / main `1`→index 0, `KP_1`→-1 |
+| 隔离 Xvfb + GTK3 对照 | `nihao` → `你好`；`ni` + 主键盘 `1` → `你`，无回归 / no regression |
+| 真实桌面 `:0` 只读 `XLookupString` | `KP_1`(keycode 87) + `state=0x10`(NumLock on) → `str='1'`；`state=0x00` → `KP_End`（符合 NumLock 语义） |
+| 二进制差异 | 仅 20 字节，原库 SHA-256 `f9747cc0f834be2d1048de3722cfe9547dcf8123fe1f3c31f0800ab444298b4c` |
+
+> **诚实说明 / Honest note**：Xvfb 虚拟显示无法可靠模拟 NumLock 小键盘（连无预编辑的 `KP_1 KP_2`
+> 都会被吞键），故「小键盘参与选词」依据用户实际描述与源码、以及真实桌面只读 `XLookupString` 核验，
+> 并非在虚拟显示里复现；未把未验证的结论当成已验证。
+> Xvfb cannot reliably simulate NumLock keypad events (even bare `KP_1 KP_2` are swallowed), so the
+> numpad-selection behavior rests on the user's report, source analysis, and read-only `XLookupString`
+> checks on the live desktop — not on a virtual-display reproduction.
+
+---
+
+## 4. 局限与回退 / Limitations & Rollback
+
+**中文**：本补丁只解决**数字键归属**（小键盘数字不参与选词），验证码中的**字母部分**在中文态下仍会被
+拼音引擎解析。若要整串无感输入任意验证码，最稳妥仍是按一下左 `Shift` 临时切英文，
+或配合 `fcitx-autoeng` 词表处理常见英文前缀。此外这是个二进制补丁：系统升级 `libfcitx-config` 时，
+apt 会把新版本装到 `.distrib` 而保留补丁文件，需在升级后重新核对/重打。
+
+回退（恢复原版库并重载 fcitx）：
+
+```bash
+sudo dpkg-divert --remove --rename \
+  --divert /usr/lib/x86_64-linux-gnu/libfcitx-config.so.4.1.distrib \
+  /usr/lib/x86_64-linux-gnu/libfcitx-config.so.4.1
+pkill -x fcitx; fcitx -r
+```
+
+**English**: This patch only fixes **digit-key ownership** (numpad digits no longer select candidates);
+the **letter portion** of a captcha is still parsed by the pinyin engine in Chinese mode. For
+effortless entry of arbitrary captchas, tapping left `Shift` for temporary English mode remains the
+most robust option, optionally combined with `fcitx-autoeng` trigger words for common prefixes.
+Being a binary patch, on `libfcitx-config` package upgrades apt will install the new version into
+`.distrib` while keeping the patched file — re-verify or re-apply after upgrades.
+
+Rollback command above restores the original library and reloads fcitx.
+
+---
+
+## 5. 复现脚本 / Reproducibility
+
+本目录附带：/ Bundled in this directory:
+
+- [`patch_keypad.py`](patch_keypad.py) — 从原版库生成补丁副本并校验差异 / builds the patched copy from the original library and verifies the diff;
+- [`revert.sh`](revert.sh) — 移除 divert、恢复原版并重载 fcitx / removes the divert, restores the original and reloads fcitx.
+
+**免责 / Disclaimer**：直接修改系统库存在风险，操作前务必备份并确认 `dpkg-divert` 生效；
+本补丁仅针对 `libfcitx-config4 4.19.x`（Debian bullseye，文件大小 97792 字节、跳转表 vaddr `0x126e0`）验证，
+其他版本需先重新定位跳转表偏移。
+Modifying system libraries carries risk — back up first and confirm `dpkg-divert` is active.
+Verified only against `libfcitx-config4` on Debian bullseye (97792 bytes, jump table vaddr `0x126e0`);
+other versions require relocating the jump table.
