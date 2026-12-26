@@ -175,3 +175,24 @@ Baidu dictionaries (75,947 + 25,052 lines) into the Google dictionary, protected
 > [`docs/fcitx-cloud-candidate-race/POSTMORTEM.md`](docs/fcitx-cloud-candidate-race/POSTMORTEM.md)。
 > Full frame-by-frame logs, patches, isolated test rig, and extended bilingual postmortem:
 > [`docs/fcitx-cloud-candidate-race/POSTMORTEM.md`](docs/fcitx-cloud-candidate-race/POSTMORTEM.md).
+
+---
+
+## fcitx4 小键盘数字不参与选词补丁 / fcitx4 Keypad Digits Bypass Patch
+
+**中文**：针对「验证码类无意义字母数字混合」与 Win10 百度式混输差异，对 `libfcitx-config.so.4.1`
+中 `FcitxHotkeyPadToMain` 的跳转表施加 20 字节最小补丁：仅移除 `KP_0..KP_9 → 0..9` 的折算，
+使中文输入态下**小键盘数字直接上屏、主键盘数字照常选词**，非数字小键盘键折算与其他模块均不受影响。
+已用 `dpkg-divert` 保护并提供回退脚本，经 ctypes、隔离 Xvfb 与真实桌面只读 `XLookupString` 闭环验证。
+
+**English**: To address meaningless alphanumeric captchas and the Win10 Baidu-style mixed-input gap,
+a 20-byte minimal patch to the `FcitxHotkeyPadToMain` jump table in `libfcitx-config.so.4.1` removes
+only the `KP_0..KP_9 → 0..9` folding, so in Chinese mode **numpad digits commit directly while
+main-row digits still select candidates**; non-digit keypad folding and all other modules are untouched.
+Protected by `dpkg-divert` with a rollback script, verified via ctypes, isolated Xvfb, and read-only
+`XLookupString` on the live desktop.
+
+完整原因、过程、成果与复现脚本见
+[`docs/fcitx-keypad-digits-patch/README.md`](docs/fcitx-keypad-digits-patch/README.md)。
+Full motivation, process, results, and reproducible scripts:
+[`docs/fcitx-keypad-digits-patch/README.md`](docs/fcitx-keypad-digits-patch/README.md).
