@@ -205,3 +205,43 @@ Rollback command above restores the original library and reloads fcitx.
 Modifying system libraries carries risk — back up first and confirm `dpkg-divert` is active.
 Verified only against `libfcitx-config4` on Debian bullseye (97792 bytes, jump table vaddr `0x126e0`);
 other versions require relocating the jump table.
+
+---
+
+## 6. 运维踩坑：软链回归与 autoeng 配合 / Ops Pitfall: Symlink Regression & autoeng
+
+**中文**：`dpkg-divert` 保护的是真实文件 `libfcitx-config.so.4.1`，但动态链接器实际按 SONAME
+加载软链 `libfcitx-config.so.4`。2026-12-28 09:20 系统重建该软链为指向 `libfcitx-config.so.4.1.distrib`
+（原版库），导致补丁库虽在磁盘上却未被 fcitx 加载，小键盘补丁实际失效。排查与修复：
+
+```bash
+# 核对软链指向与进程实际加载的库
+ls -la /usr/lib/x86_64-linux-gnu/libfcitx-config.so.4*
+grep 'libfcitx-config' /proc/$(pgrep -x fcitx | head -1)/maps
+# 若软链指回 .distrib，重新指向补丁库并重启 fcitx
+sudo ln -sfn libfcitx-config.so.4.1 /usr/lib/x86_64-linux-gnu/libfcitx-config.so.4
+pkill -x fcitx; fcitx -d
+```
+
+**另需澄清补丁边界**：本补丁按设计「主键盘数字继续选词、小键盘数字不选词」，因此
+`win` + **主键盘** `10` 必然仍是 `我in0`，补丁对此不适用。要让 `win10` 这类固定英文前缀
+在主键盘下也整串上屏，应对症启用 `fcitx-autoeng` 触发词表：把系统自带 12 条前缀连同
+`win`、`win10`、`win11`、`windows`、`office`、`python`、`linux`、`pdf`、`cpu`、`gpu`、`usb`
+写入 `~/.config/fcitx/data/AutoEng.dat` 后 `fcitx -r`。真实桌面实测：`win` + `10` → `win10`，
+紧接 `nihao` → `你好`（提交后自动回中文，无卡住），`windows` 整串上屏。随机验证码仍建议左 `Shift`
+临时切英文；另注意 `xdotool key KP_1` 会自动附加 Shift 走 `KP_End` 层，无法可靠模拟真实 NumLock
+小键盘，故小键盘行为应以真实键盘为准。
+
+**English**: `dpkg-divert` protects the real file `libfcitx-config.so.4.1`, but the dynamic linker
+loads via the SONAME symlink `libfcitx-config.so.4`. On 2026-12-28 09:20 the system recreated that
+symlink pointing to `libfcitx-config.so.4.1.distrib` (the original library), so the patch sat on disk
+without being loaded by fcitx. Diagnosis and fix are shown above.
+
+**Scope clarification**: by design, main-row digits still select candidates, so `win` + **main-row**
+`10` necessarily yields `我in0` — the patch does not apply here. To make fixed English prefixes like
+`win10` commit as a whole from the main keyboard, enable the `fcitx-autoeng` trigger-word list
+(command above). Live desktop verification: `win`+`10` → `win10`, followed by `nihao` → `你好`
+(auto-returns to Chinese, no stuck state), and `windows` commits whole. Random captchas still favor
+a left `Shift` tap for temporary English mode; note also that `xdotool key KP_1` implicitly adds Shift
+and hits the `KP_End` layer, so it cannot faithfully emulate a real NumLock keypad — verify keypad
+behavior on a physical keyboard.
