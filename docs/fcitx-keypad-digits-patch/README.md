@@ -304,13 +304,76 @@ kept as defense in depth.
 ### 7.5 验证 / Verification（真实桌面 :0，libXtst 原始 keycode）
 - `g` + KP_1 + `y` + KP_2 + Enter → `g1y2`
 - `win` + KP_1 + KP_0 + Enter → `win10`
-- `a` + KP_3 + `f` + KP_9 + `K` + KP_2 + Enter → `a3f9k2`
+- `a` + KP_3 + `f` + KP_9 + `K` + KP_2 + Enter → `a3f9k2`（第 8 节起已改进为 `a3f9K2` / improved to `a3f9K2` since §8）
 - 混合后中文自动恢复：`g1y2` + `nihao` → `g1y2你好`；`win10` + `nihao` → `win10你好`
 - 主键盘无回归：`g`+`1`+`y`+`2` → `个也`；`n`+`i`+`1` → `你`；纯小键盘 `KP_1 KP_2 KP_3` → `123`
 
 ### 7.6 局限与回退 / Limitations & Rollback
-- 字母经拼音引擎缓冲会归一化为小写（`K` → `k`），对大小写敏感的验证码需注意。
-  Letters are lowercased by the pinyin engine buffer (`K` → `k`); mind case-sensitive captchas.
+- 字母经拼音引擎缓冲会归一化为小写（`K` → `k`）——**已于第 8 节解决** / **resolved in §8**。
 - 方案依赖 `fcitx-googlepinyin` 把 `buf` 同步到 `RawInputBuffer`（eim.cpp:333 已确认）。
   Relies on `fcitx-googlepinyin` syncing `buf` to `RawInputBuffer` (confirmed at eim.cpp:333).
 - `revert.sh` 已更新，可一键撤销 wrapper、`fcitx-keypad-raw.so`、`PadToMain` 补丁并恢复 `AutoEng.dat`。
+
+---
+
+## 8. 候选框残留与大写字母归一化修复 / Stale Candidate Popup & Uppercase Preservation
+
+> 2026-12-28 后续：第 7 节方案上屏顺序正确，但暴露两个新问题，均在同一 LD_PRELOAD 库中修复。
+> Follow-up 2026-12-28: §7 produced correct text order but exposed two more issues, both fixed in the same LD_PRELOAD library.
+
+### 8.1 现象 / Symptom
+1. **残留候选框 / Stale candidate popup**：连续输入 `g1y2win10g1y2` 后文字上屏正确，但屏幕残留最后一个拼音缓冲的候选框（如 `y` → `1.有 2.也 3.要…` 或 `w in` → `1.我 2.为…`），按空格、退格、回车均无反应，无法关闭。
+   After typing `g1y2win10g1y2`, text commits correctly but a candidate popup showing the last raw pinyin (`y`, `w in`) stays on screen and ignores Space/Backspace/Enter.
+2. **大写字母被归一化 / Uppercase letters lowercased**：`K`（Shift+k）经拼音引擎缓冲后变成 `k`，导致 `a3f9K2` → `a3f9k2`，大小写敏感的验证码/密码不可用。
+   `K` (Shift+k) becomes `k` after passing through the pinyin buffer, breaking case-sensitive captchas/passwords.
+
+### 8.2 根因 / Root Cause
+反汇编 `libfcitx-core.so.0` 的 `FcitxInstanceProcessInputReturnValue`（`0x10d00`）可见 fcitx 标准重置序列：
+Disassembling `FcitxInstanceProcessInputReturnValue` (`0x10d00`) in `libfcitx-core.so.0` shows fcitx's standard reset sequence:
+
+```
+FcitxInstanceCommitString (0xe100)
+  -> FcitxInstanceCleanInputWindow (0x10ba0)
+  -> FcitxUIUpdateInputWindow (0x165e0)
+  -> FcitxInstanceResetInput (0x106c0)
+  -> FcitxUICloseInputWindow (0x165c0)   <-- 关闭候选框 / dismisses popup
+```
+
+`FcitxInstanceResetInput` 只清候选链表与 `RawInputBuffer`，**不刷新/关闭 UI 候选窗口**。
+§7 的补丁只调用了 `CommitString` + `ResetInput`，漏了 `FcitxUICloseInputWindow`，
+于是内部已无输入、按键不再被输入法处理，但 UI 候选窗口还挂着旧内容，形成「去不掉的候选框」。
+`FcitxInstanceResetInput` only clears the candidate list and `RawInputBuffer`, it does **not** refresh/close the
+UI candidate window. §7 omitted `FcitxUICloseInputWindow`, leaving a stale popup whose backing state was empty —
+so Space/Backspace/Enter had nothing to act on.
+
+大写归一化同样源于字母进入了拼音引擎的 `RawInputBuffer`：任何进缓冲的字母都被转小写。
+Uppercase loss has the same origin: any letter entering the pinyin `RawInputBuffer` is lowercased.
+
+### 8.3 修复 / Fix
+在 `fcitx_keypad_raw.c` 中：
+- 每次原文提交后补上 `FcitxUICloseInputWindow(instance)`，与 fcitx 标准重置序列一致。
+- 新增大写 ASCII 字母分支：`event==0`、`sym ∈ ['A','Z']`、`state` 仅含 Shift(0x1)/CapsLock(0x2)/NumLock(0x10) 时，
+  先提交缓冲并关闭候选框，再直接返回 `IRV_TO_PROCESS (0)`（`ime.h` 定义：交回客户端处理原始按键），
+  让 Shift+字母 / CapsLock 字母原样上屏，不经过拼音引擎缓冲。Ctrl/Alt/Super 组合键不拦截。
+  Main-keyboard digits and lowercase letters remain untouched.
+
+In `fcitx_keypad_raw.c`: call `FcitxUICloseInputWindow` after every raw commit; and for uppercase ASCII letters
+with only Shift/CapsLock/NumLock modifiers, commit+close then return `IRV_TO_PROCESS (0)` so the raw key event
+is forwarded to the client verbatim. Ctrl/Alt/Super combos and lowercase letters are untouched.
+
+### 8.4 验证 / Verification（真实桌面 :0，libXtst 原始 keycode + 截图）
+- `g KP_1 y KP_2 w i n KP_1 KP_0 g KP_1 y KP_2` → `g1y2win10g1y2`，**无残留候选框** / no stale popup（截图确认）
+- `g KP_1 y KP_2 SPACE` → `g1y2 `（空格正常响应，未卡死）/ Space still responsive
+- `a KP_3 f KP_9 SHIFT+K KP_2` → `a3f9K2`（**大写 K 保留**）/ uppercase `K` preserved
+- `SHIFT+A SHIFT+B KP_1` → `AB1`
+- 主键盘无回归：`n i 1 RETURN` → `你`；`g 1 y 2 RETURN` → `个也`
+
+### 8.5 关于自动英文词库 / About AutoEng.dat
+系统默认 `/usr/share/fcitx/data/AutoEng.dat` 含 12 条网络/协议前缀（`www.` `ftp.` `http:` `mail.` `blog` `news`
+`bbs.` `forum.` `https` `ftp:` `telnet:` `mailto:`），并非空。
+第 7 节曾往用户态 `~/.config/fcitx/data/AutoEng.dat` 写入 `win`/`win10`/`windows` 等 12 条，
+因触发「打完 win 必须回车」副作用已移为 `AutoEng.dat.bak` 停用。
+第 8 节从机制上解决了大小写与顺序问题，无需再依赖 `autoeng` 词表，故保持停用。
+The system default `AutoEng.dat` has 12 URL/protocol prefixes (not empty). The 12 custom `win*` entries added
+in §7 were moved to `AutoEng.dat.bak` due to the "must press Enter after win" side effect; §8 removes the
+need for `autoeng` entirely, so it stays disabled.
