@@ -245,3 +245,72 @@ without being loaded by fcitx. Diagnosis and fix are shown above.
 a left `Shift` tap for temporary English mode; note also that `xdotool key KP_1` implicitly adds Shift
 and hits the `KP_End` layer, so it cannot faithfully emulate a real NumLock keypad — verify keypad
 behavior on a physical keyboard.
+
+## 7. 小键盘数字重排问题与 LD_PRELOAD 原文提交 / NumPad Digit Reordering & LD_PRELOAD Raw Commit
+
+> 2026-12-28 后续：第 6 节的 `autoeng` 配合方案已被撤回，原因与最终解法如下。
+> Follow-up 2026-12-28: the `autoeng` complement in §6 was retracted; see below.
+
+### 7.1 现象 / Symptom
+用户实际用小键盘输入时发现字母数字被**重排**，而非原样输出：
+With a real NumPad, letters and digits were **reordered** instead of kept in order:
+
+| 输入 / Input | 期望 / Expected | 实际 / Actual |
+|---|---|---|
+| `g` + KP_1 + `y` + KP_2 + Enter | `g1y2` | `12gy` |
+| `win` + KP_1 + KP_0 + Enter | `win10` | `10win` |
+
+且 `autoeng` 词表带来副作用：按完 `win` 必须先回车，否则小键盘数字打不出来。故把
+`~/.config/fcitx/data/AutoEng.dat` 移走为 `.bak` 撤回该方案。
+The `autoeng` trigger list also broke the flow: after `win`, Enter was required before NumPad digits
+would appear. `AutoEng.dat` was therefore moved aside (`.bak`).
+
+### 7.2 根因 / Root Cause
+第 2 节的 `PadToMain` 补丁让小键盘数字不再参与选词后，按键走 `IRV_TO_PROCESS`，
+由 `ximhandler.c:252` 转发**含 NumLock 的原始 XKeyEvent**，数字立刻上屏。
+但此时字母仍停留在 `fcitx-googlepinyin` 的 `buf`（preedit）中，直到 Enter/Space 才提交，
+于是数字总排在字母前面，形成 `12gy` / `10win`。
+Once §2's `PadToMain` patch stops NumPad digits from selecting candidates, the key falls through to
+`IRV_TO_PROCESS` and `ximhandler.c:252` forwards the raw XKeyEvent (with NumLock), so the digit commits
+immediately — while the letters are still buffered in `fcitx-googlepinyin`'s `buf` (preedit) and only
+commit on Enter/Space. Digits therefore jump ahead of letters.
+
+### 7.3 复现方法 / Reproduction
+`xdotool key KP_1` 会自动附加 Shift 落到 `KP_End` 层，无法可靠模拟 NumLock 小键盘。
+改用 `libXtst` 的 `XTestFakeKeyEvent` 直接发原始 keycode（`87=KP_1, 88=KP_2, ..., 90=KP_0`），
+NumLock 保持 on，可精确复现 `12gy` / `10win`。
+`xdotool key KP_1` implicitly adds Shift (hitting `KP_End`), so it cannot emulate NumLock reliably.
+Using `libXtst XTestFakeKeyEvent` with raw keycodes (`87=KP_1 … 90=KP_0`) reproduces `12gy` / `10win`
+exactly.
+
+### 7.4 最终方案 / Final Solution
+新增 `fcitx_keypad_raw.c`（`LD_PRELOAD` 拦截 `FcitxInstanceProcessKey`）：
+当 `event == FCITX_PRESS_KEY(0)`、`state == 0`、`sym ∈ [0xffb0, 0xffb9]`（`KP_0..KP_9`），
+且 `FcitxInputStateGetRawInputBuffer` 非空时，先调用 `FcitxInstanceCommitString` 提交原始字母缓冲、
+再 `FcitxInstanceResetInput` 清空，最后调用真实 `FcitxInstanceProcessKey` 让数字照常上屏。
+顺序即变为 `g1y2` / `win10`。主键盘数字（`0x30..0x39`）完全不拦截，仍照常选词。
+`fcitx_keypad_raw.c` uses `LD_PRELOAD` to wrap `FcitxInstanceProcessKey`. On a modifier-free NumPad
+digit press with non-empty `RawInputBuffer`, it commits the raw buffer via `FcitxInstanceCommitString`
+and resets via `FcitxInstanceResetInput` before delegating to the real function, so the digit's own
+commit follows the letters. Main-row digits (`0x30..0x39`) are untouched.
+
+持久化：`dpkg-divert` 将 `/usr/bin/fcitx` 转移为 `/usr/bin/fcitx.distrib`，替换为 bash wrapper
+自动注入 `LD_PRELOAD=/usr/lib/x86_64-linux-gnu/fcitx-keypad-raw.so`（`exec -a fcitx` 保持进程名），
+登录会话重启同样生效。第 2 节的 `PadToMain` 补丁保留作为纵深防御。
+For persistence, `/usr/bin/fcitx` is diverted to `.distrib` and replaced with a bash wrapper that
+exports `LD_PRELOAD` then `exec -a fcitx /usr/bin/fcitx.distrib "$@"`; the §2 `PadToMain` patch is
+kept as defense in depth.
+
+### 7.5 验证 / Verification（真实桌面 :0，libXtst 原始 keycode）
+- `g` + KP_1 + `y` + KP_2 + Enter → `g1y2`
+- `win` + KP_1 + KP_0 + Enter → `win10`
+- `a` + KP_3 + `f` + KP_9 + `K` + KP_2 + Enter → `a3f9k2`
+- 混合后中文自动恢复：`g1y2` + `nihao` → `g1y2你好`；`win10` + `nihao` → `win10你好`
+- 主键盘无回归：`g`+`1`+`y`+`2` → `个也`；`n`+`i`+`1` → `你`；纯小键盘 `KP_1 KP_2 KP_3` → `123`
+
+### 7.6 局限与回退 / Limitations & Rollback
+- 字母经拼音引擎缓冲会归一化为小写（`K` → `k`），对大小写敏感的验证码需注意。
+  Letters are lowercased by the pinyin engine buffer (`K` → `k`); mind case-sensitive captchas.
+- 方案依赖 `fcitx-googlepinyin` 把 `buf` 同步到 `RawInputBuffer`（eim.cpp:333 已确认）。
+  Relies on `fcitx-googlepinyin` syncing `buf` to `RawInputBuffer` (confirmed at eim.cpp:333).
+- `revert.sh` 已更新，可一键撤销 wrapper、`fcitx-keypad-raw.so`、`PadToMain` 补丁并恢复 `AutoEng.dat`。
