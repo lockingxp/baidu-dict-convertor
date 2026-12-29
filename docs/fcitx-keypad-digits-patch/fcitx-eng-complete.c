@@ -53,6 +53,10 @@ typedef FcitxCandidateList *(*get_cand_list_fn)(FcitxInputState *);
 typedef void (*reset_list_fn)(FcitxCandidateList *);
 typedef void (*append_fn)(FcitxCandidateList *, void *);
 typedef void (*ui_update_fn)(FcitxInstance *);
+typedef int (*list_size_fn)(FcitxCandidateList *);
+typedef void *(*get_by_index_fn)(FcitxCandidateList *, int);
+typedef void (*insert_fn)(FcitxCandidateList *, void *, int);
+typedef void (*remove_idx_fn)(FcitxCandidateList *, int);
 
 static process_key_fn       real_process_key = NULL;
 static get_input_state_fn   real_get_state   = NULL;
@@ -63,6 +67,10 @@ static get_cand_list_fn     real_get_list    = NULL;
 static reset_list_fn        real_reset_list  = NULL;
 static append_fn            real_append      = NULL;
 static ui_update_fn         real_ui_update   = NULL;
+static list_size_fn         real_list_size   = NULL;
+static get_by_index_fn      real_get_by_idx  = NULL;
+static insert_fn            real_insert      = NULL;
+static remove_idx_fn        real_remove_idx  = NULL;
 
 /* ---- English word index ---- */
 static char **eng_words = NULL;
@@ -151,18 +159,34 @@ static int is_pure_ascii_letters(const char *buf, int len)
 /* Candidate choose callback: fcitx passes (cw->priv, cw).
  * Write the English word into the input state's OutputString and return
  * IRV_COMMIT_STRING so libfcitx-core commits it and resets input. */
+static FcitxInstance *g_instance = NULL;
+
 static INPUT_RETURN_VALUE eng_choose(void *arg, void *cand)
 {
     (void)arg;
-    if (!cand || !real_get_output || !real_get_state) return 1;
+    if (!cand || !real_get_output || !real_get_state || !g_instance) return 1;
     const char *word = *(const char **)cand; /* cw->word @0 */
-    FcitxInputState *st = real_get_state((FcitxInstance *)arg);
+    FcitxInputState *st = real_get_state(g_instance);
     char *out = st ? real_get_output(st) : NULL;
     if (out && word) {
         strncpy(out, word, 299);
         out[299] = '\0';
     }
     return IRV_COMMIT_STRING;
+}
+
+static void eng_append(FcitxInstance *instance, FcitxCandidateList *list,
+                       const char *word)
+{
+    char cw[0x30];
+    memset(cw, 0, sizeof(cw));
+    char *w = strdup(word);
+    if (!w) return;
+    *(char **)(cw + 0x00) = w;
+    *(INPUT_RETURN_VALUE (**)(void *, void *))(cw + 0x10) = eng_choose;
+    *(int *)(cw + 0x18) = 6;
+    /* priv @0x20 stays NULL: FcitxCandidateWordFree() calls free(priv). */
+    real_append(list, cw);
 }
 
 static void eng_inject(FcitxInstance *instance, FcitxInputState *state,
@@ -193,20 +217,95 @@ static void eng_inject(FcitxInstance *instance, FcitxInputState *state,
     }
     if (match_count == 0) return;
 
+    /* Is the buffer itself a complete English word? */
+    int exact = -1;
+    for (int i = 0; i < match_count; i++) {
+        if (strcmp(matches[i], prefix) == 0) { exact = i; break; }
+    }
+
     FcitxCandidateList *list = real_get_list(state);
     if (!list) return;
-    real_reset_list(list); /* clear pinyin candidates, keep list config */
+    if (!real_list_size || !real_get_by_idx || !real_insert || !real_remove_idx)
+        return;
 
-    for (int i = 0; i < match_count; i++) {
-        char cw[0x30];
-        memset(cw, 0, sizeof(cw));
-        char *word = strdup(matches[i]);
-        if (!word) break;
-        *(char **)(cw + 0x00) = word;                  /* word */
-        *(INPUT_RETURN_VALUE (**)(void *, void *))(cw + 0x10) = eng_choose;
-        *(int *)(cw + 0x18) = 6;                       /* flags */
-        *(void **)(cw + 0x20) = instance;              /* priv (arg 1) */
-        real_append(list, cw);
+    g_instance = instance;
+
+    /* Remove ONLY our own previously injected candidates (identified by our
+     * callback).  Never touch the engine's Chinese candidate objects: their
+     * callback/owner/priv are engine-owned and must stay intact for correct
+     * Chinese selection (im_choose needs priv's index). */
+    for (int pass = 0; pass < 64; pass++) {
+        int removed = 0;
+        int total = real_list_size(list);
+        for (int i = 0; i < total; i++) {
+            void *cw = real_get_by_idx(list, i);
+            if (!cw) continue;
+            void *cb = *(void **)((char *)cw + 0x10);
+            if (cb == (void *)eng_choose) {
+                real_remove_idx(list, i); /* frees strWord + priv (NULL) */
+                removed = 1;
+                break;
+            }
+        }
+        if (!removed) break;
+    }
+
+    /*
+     * Rule:
+     *  - buffer is a complete English word (work/llm/computer):
+     *    insert English completions at the FRONT (positions 0..n-1).
+     *  - buffer is only a prefix (a/chen/wo/nihao pinyin):
+     *    keep Chinese candidates FIRST; only append English when >=3 letters.
+     *    Single/two-letter pinyin (a, wo, ni) is never hijacked.
+     */
+    /* Decide who goes first.
+     *  - exact English word (work/llm/computer): English first.
+     *  - English letter run hard-decoded as one long fake pinyin
+     *    (first Chinese candidate has >=2 UTF-8 chars, e.g. 从欧盟普通)
+     *    -> English completions first.
+     *  - short real pinyin (a/wo/chen/nihao -> 啊/我/陈/你好) keeps Chinese,
+     *    even if it coincides with an English word like "chen"/"china". */
+    int pinyin_word = 0;
+    static const char *pinyin_conflicts[] = {
+        "a", "wo", "ni", "chen", "china", "he", "ye", "shi", "zhi",
+        "yu", "yi", "wu", "san", "dan", "fan", "gan", "han", "lan",
+        "man", "pan", "ran", "tan", "wan", "yan", "zen", "zhen",
+        "shen", "ren", "ken", "wen", "hun", "lun", "dun", "tun",
+        "we", "de", "le", "ge", "ke", "ce", "se", "ze", "ne", "me"
+    };
+    for (size_t k = 0; k < sizeof(pinyin_conflicts)/sizeof(pinyin_conflicts[0]); k++) {
+        if (strcmp(prefix, pinyin_conflicts[k]) == 0) { pinyin_word = 1; break; }
+    }
+
+    int english_first = (exact >= 0 && !pinyin_word);
+    if (!english_first && real_list_size(list) > 0) {
+        void *first = real_get_by_idx(list, 0);
+        char *w = first ? *(char **)first : NULL;
+        /* Count UTF-8 characters (not bytes): 啊 = 1 char, 从欧盟普通 = 5.
+         * A multi-character first candidate means the engine hard-decoded
+         * an entire English letter run as one pinyin string. */
+        int chars = 0;
+        if (w) {
+            for (char *p = w; *p; p++)
+                if (((unsigned char)*p & 0xC0) != 0x80) chars++;
+        }
+        if (chars >= 2) english_first = 1;
+    }
+
+    if (english_first) {
+        for (int i = 0; i < match_count; i++) {
+            char cw[0x30];
+            memset(cw, 0, sizeof(cw));
+            char *w = strdup(matches[i]);
+            if (!w) break;
+            *(char **)(cw + 0x00) = w;
+            *(INPUT_RETURN_VALUE (**)(void *, void *))(cw + 0x10) = eng_choose;
+            *(int *)(cw + 0x18) = 6;
+            /* priv stays NULL: FcitxCandidateWordFree() frees priv. */
+            real_insert(list, cw, i);
+        }
+    } else if (n >= 3) {
+        for (int i = 0; i < match_count; i++) eng_append(instance, list, matches[i]);
     }
 
     real_ui_update(instance);
@@ -265,6 +364,10 @@ static void eng_complete_init(void)
     real_reset_list  = dlsym(h, "FcitxCandidateWordReset");
     real_append      = dlsym(h, "FcitxCandidateWordAppend");
     real_ui_update   = dlsym(h, "FcitxUIUpdateInputWindow");
+    real_list_size   = dlsym(h, "FcitxCandidateWordGetListSize");
+    real_get_by_idx  = dlsym(h, "FcitxCandidateWordGetByIndex");
+    real_insert      = dlsym(h, "FcitxCandidateWordInsert");
+    real_remove_idx  = dlsym(h, "FcitxCandidateWordRemoveByIndex");
 
     if (!real_process_key || !real_get_state || !real_get_buf ||
         !real_get_size || !real_get_output || !real_get_list ||
