@@ -408,3 +408,18 @@ A second `LD_PRELOAD` module adds English prefix completion incrementally on the
 ### 9.3 边界 / Limitations
 - 本地词库级补全，无百度云端词频与联想 / Local dictionary completion only, no Baidu cloud ranking.
 - 新词需加入 `eng_extra.txt` 并重启 fcitx / New words require adding to `eng_extra.txt` and restarting fcitx.
+
+### 9.4 回归修复：单字汉字打不出来 / Regression: Single Chinese Characters Broke
+- 现象：加入英文补全后 `a`/`wo`/`chen` 等拼音单字上屏成英文或不上屏。
+- 根因1：原实现用 `FcitxCandidateWordReset` 清空整表后重建，把中文候选的 `callback`/`owner`/`priv` 换成了英文回调；
+  Google 拼音的中文选词依赖 `priv` 中的索引调用 `im_choose`，丢失后中文无法上屏。
+- 根因2：`FcitxCandidateWordFree` 会 `free(priv)`，注入候选的 `priv=instance` 是悬空隐患。
+- 根因3：hunspell 的 `Chen/M`（专有名词）让 `chen` 被判为「完整英文词」抢占首位。
+- 修复：
+  - 只删除/插入自己注入的候选（callback==eng_choose），中文候选对象完全不碰；
+    注入候选 `priv=NULL`，选词回调改用静态保存的 instance。
+  - 加拼音冲突名单（a/wo/ni/chen/china/...），这些输入即便命中英文词也保持中文优先。
+  - 英文乱串被拼音硬解时（首候选 ≥2 个 UTF-8 字符，如 `comput`→`从欧盟普通`）英文补全过程优先。
+  - 完整英文词（work/llm/computer）英文优先。
+- 验证：`a→啊` `wo→我` `chen→陈` `nihao→你好`；`work→work` `llm→llm`；
+  `comput`+4→`computer`+中文恢复；小键盘/大写补丁无回归。
