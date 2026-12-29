@@ -132,7 +132,8 @@ postmortem and critique in [`docs/fcitx-cloud-candidate-race/POSTMORTEM.md`](doc
 `fcitx-baidupinyin` 的 **云候选异步竞态**（`CANDFLAG_CLOUD` 返回瞬间改写候选列表，显示序号与引擎内部索引失同步）；
 叠加「Linux 版词库只能清空不能导入」「麒麟打包 `FCITXDIR` 字典路径 bug」「升级触发黑屏/锁屏」
 等一连串厂商与发行版缺陷。最终选择：**系统级 fcitx4 + Google 拼音，仅保留搜狗与谷歌，
-将两份百度词库（75,947 + 25,052 行）合并编译进 Google 词典并用 `dpkg-divert` 保护**。
+将两份百度词库（75,947 + 25,052 行）合并编译进 Google 词典并用 `dpkg-divert` 保护**；
+谷歌拼音侧实现见 [`fcitx-google-pinyin-patch`](https://github.com/lockingxp/fcitx-google-pinyin-patch)。
 
 **English**: Repeated wrong number-key selection, swallowed characters, `☁` committed to text,
 and crashes traced to the **asynchronous cloud-candidate race** in Baidu's closed-source
@@ -140,7 +141,8 @@ and crashes traced to the **asynchronous cloud-candidate race** in Baidu's close
 display indices from engine indices), compounded by "Linux UI can only clear, never import",
 a Kylin `FCITXDIR` dictionary-path bug, and upgrade-induced black screens / lock screens.
 **Final choice**: system-level fcitx4 + Google Pinyin; keep only Sogou and Google; merge both
-Baidu dictionaries (75,947 + 25,052 lines) into the Google dictionary, protected by `dpkg-divert`.
+Baidu dictionaries (75,947 + 25,052 lines) into the Google dictionary, protected by `dpkg-divert`;
+the Google Pinyin side lives in [`fcitx-google-pinyin-patch`](https://github.com/lockingxp/fcitx-google-pinyin-patch).
 
 ### 2. 结构化复盘 / Structured Retrospective
 
@@ -178,21 +180,13 @@ Baidu dictionaries (75,947 + 25,052 lines) into the Google dictionary, protected
 
 ---
 
-## fcitx4 小键盘数字不参与选词补丁 / fcitx4 Keypad Digits Bypass Patch
+## 相关项目 / Related Project
 
-**中文**：针对「验证码类无意义字母数字混合」与 Win10 百度式混输差异，对 `libfcitx-config.so.4.1`
-中 `FcitxHotkeyPadToMain` 的跳转表施加 20 字节最小补丁：仅移除 `KP_0..KP_9 → 0..9` 的折算，
-使中文输入态下**小键盘数字直接上屏、主键盘数字照常选词**，非数字小键盘键折算与其他模块均不受影响。
-已用 `dpkg-divert` 保护并提供回退脚本，经 ctypes、隔离 Xvfb 与真实桌面只读 `XLookupString` 闭环验证。
+**中文**：谷歌拼音侧的 fcitx4 增强（小键盘数字原样上屏、大写归一化、自动英文补全）已拆分到
+[`lockingxp/fcitx-google-pinyin-patch`](https://github.com/lockingxp/fcitx-google-pinyin-patch)。
+本仓库仅保留百度词库格式转换与百度云候选竞态复盘。
 
-**English**: To address meaningless alphanumeric captchas and the Win10 Baidu-style mixed-input gap,
-a 20-byte minimal patch to the `FcitxHotkeyPadToMain` jump table in `libfcitx-config.so.4.1` removes
-only the `KP_0..KP_9 → 0..9` folding, so in Chinese mode **numpad digits commit directly while
-main-row digits still select candidates**; non-digit keypad folding and all other modules are untouched.
-Protected by `dpkg-divert` with a rollback script, verified via ctypes, isolated Xvfb, and read-only
-`XLookupString` on the live desktop.
-
-完整原因、过程、成果与复现脚本见
-[`docs/fcitx-keypad-digits-patch/README.md`](docs/fcitx-keypad-digits-patch/README.md)。
-Full motivation, process, results, and reproducible scripts:
-[`docs/fcitx-keypad-digits-patch/README.md`](docs/fcitx-keypad-digits-patch/README.md).
+**English**: The fcitx4 enhancements for Google Pinyin (raw numpad digits, uppercase preservation,
+automatic English completion) have been split into
+[`lockingxp/fcitx-google-pinyin-patch`](https://github.com/lockingxp/fcitx-google-pinyin-patch).
+This repository now keeps only Baidu dictionary conversion and the Baidu cloud-candidate race postmortem.
