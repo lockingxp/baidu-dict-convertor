@@ -377,3 +377,34 @@ is forwarded to the client verbatim. Ctrl/Alt/Super combos and lowercase letters
 The system default `AutoEng.dat` has 12 URL/protocol prefixes (not empty). The 12 custom `win*` entries added
 in §7 were moved to `AutoEng.dat.bak` due to the "must press Enter after win" side effect; §8 removes the
 need for `autoeng` entirely, so it stays disabled.
+
+## 9. 百度式自动英文补全 / Baidu-style Automatic English Completion
+
+Google 拼音引擎无中英混输/英文补全能力（二进制核实：仅有 `dict_pinyin.dat`，无英文词表或前缀索引）。
+逆向百度私有 API 在合规与工程上均不可行；本机 fcitx5 源缺 `fcitx5-rime` 组件。
+最终在已稳定的 fcitx4 + Google 拼音上，用第二个 `LD_PRELOAD` 模块增量实现英文前缀补全，
+完整保留小键盘原样输出、大写直出、百度词库等既有成果。
+
+Google Pinyin has no mixed Chinese-English input or English completion (verified: only `dict_pinyin.dat`).
+Reverse-engineering Baidu's private API is neither compliant nor reliable; local apt lacks `fcitx5-rime`.
+A second `LD_PRELOAD` module adds English prefix completion incrementally on the existing stable fcitx4 setup.
+
+### 9.1 实现 / Implementation
+- 源码 `fcitx-eng-complete.c`，词表 `eng_extra.txt`（常见科技/AI/计算机词汇，含 `workbuddy`/`llm`/`gpu`/`api` 等）。
+- 构造期 `dlopen("libfcitx-core.so.0")` 解析候选列表 API，加载 hunspell `en_US.dic`（49,270 词）与 `eng_extra.txt`，排序去重。
+- hook `FcitxInstanceProcessKey`（正确签名 `(instance, event, timestamp, sym, state)`；通过
+  `FcitxInstanceGetInputState(instance)` 取输入状态，此前误把 instance 当 state 导致注入从不触发）。
+- 纯 ASCII 字母缓冲时：`FcitxCandidateWordReset` 清空拼音候选 → `FcitxCandidateWordAppend` 注入最多 10 个英文前缀匹配 → `FcitxUIUpdateInputWindow(instance)`。
+- 候选回调写 `FcitxInputStateGetOutputString` 后返回 `IRV_COMMIT_STRING (0x208)`，上屏后自动回中文。
+- 注入必须放在 `real_process_key` **之前**（core 在 ProcessKey 内部处理数字选词）与**之后**（引擎每次按键重建拼音候选列表）各一次。
+
+### 9.2 验证 / Verification（真实桌面 :0，截图确认）
+- `comput` → `1.computation 2.computational 3.compute 4.computer ...`；按 4 → 上屏 `computer`
+- 随后 `nihao` + 1 → `computer你好`，中文状态自动恢复 / returns to Chinese automatically
+- `work` → `1.work ... 9.workbuddy`；按 1 → `work`
+- `llm` → `1.llm`；按 1 → `llm`
+- 小键盘/大写补丁无回归 / NumPad and uppercase patches unaffected
+
+### 9.3 边界 / Limitations
+- 本地词库级补全，无百度云端词频与联想 / Local dictionary completion only, no Baidu cloud ranking.
+- 新词需加入 `eng_extra.txt` 并重启 fcitx / New words require adding to `eng_extra.txt` and restarting fcitx.
